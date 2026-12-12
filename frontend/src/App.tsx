@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBackwardStep, faChevronLeft, faChevronRight, faCar, faMapLocationDot, faChartColumn, faPause, faPlay, faPersonWalking } from "@fortawesome/free-solid-svg-icons";
+import { faBackwardStep, faChevronLeft, faChevronRight, faCar, faMapLocationDot, faChartColumn, faPause, faPlay, faPersonWalking, faUsers } from "@fortawesome/free-solid-svg-icons";
 import MapView from "./MapView";
 import Stats from "./Stats";
 import type { DayData, Hass, Overview, Trip } from "./types";
@@ -68,76 +68,103 @@ export default function App({ hass }: { hass: Hass }) {
 
   const toggle = useCallback((id: string) => setHidden((h) => { const n = new Set(h); n.has(id) ? n.delete(id) : n.add(id); return n; }), []);
 
-  if (error) return <div className="p-6 text-red-400">Could not load: {error}</div>;
-  if (!ov) return <div className="p-6 l3-muted">Loading…</div>;
+  if (error) return <div className="l3-root" style={{ padding: 24, color: "#f87171" }}>Could not load: {error}</div>;
+  if (!ov) return <div className="l3-root l3-muted" style={{ padding: 24 }}>Loading…</div>;
   const tz = ov.time_zone;
   const trips = groupMembers.flatMap((m) =>
     (day?.members[m.entity_id]?.segments ?? []).filter((s): s is Trip => s.type === "trip" && visible.has(m.entity_id)).map((s) => ({ m, s })),
   ).sort((a, b) => a.s.start - b.s.start);
   const today = isoDate(new Date());
+  const span = day ? day.end - day.start : 1;
+  const dayLabel = new Date(date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  const initials = (n: string) => n.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
   return (
-    <div className="l3-root flex flex-col gap-3 p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="text-lg font-semibold mr-2">Life360 History</div>
-        <select className="l3-select" value={groupId} onChange={(e) => { setGroupId(e.target.value); setHidden(new Set()); }}>
-          {ov.groups.map((g) => <option key={g.id} value={g.id}>{g.name} ({g.entity_ids.length})</option>)}
-        </select>
-        <button className="l3-btn" data-active={tab === "map"} onClick={() => setTab("map")}><FontAwesomeIcon icon={faMapLocationDot} />Map</button>
-        <button className="l3-btn" data-active={tab === "stats"} onClick={() => setTab("stats")}><FontAwesomeIcon icon={faChartColumn} />Stats</button>
-        <div className="ml-auto text-xs l3-muted">{ov.fix_count.toLocaleString()} reports stored{ov.bounds ? `, since ${fmtDateTime(ov.bounds[0], tz)}` : ""}</div>
+    <div className="l3-root">
+      {tab === "map" && <MapView day={day} members={members} visible={visible} t={t} focus={focus} dark={dark} />}
+
+      <div className="l3-glass" style={{ position: "absolute", top: 16, left: 16, right: 16, zIndex: 1000, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 16px", flexWrap: "wrap" }}>
+        <FontAwesomeIcon icon={faMapLocationDot} style={{ color: "var(--accent)" }} />
+        <div style={{ fontWeight: 700, letterSpacing: "-.01em" }}>Life360 History</div>
+        <label style={{ position: "relative", display: "inline-flex", alignItems: "center", marginLeft: 8 }}>
+          <FontAwesomeIcon icon={faUsers} className="l3-muted" style={{ position: "absolute", left: 12, pointerEvents: "none", fontSize: 12 }} />
+          <select className="l3-select" style={{ paddingLeft: 32 }} value={groupId} onChange={(e) => { setGroupId(e.target.value); setHidden(new Set()); }}>
+            {ov.groups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.entity_ids.length}</option>)}
+          </select>
+        </label>
+        <div style={{ display: "flex", gap: 6, marginLeft: 4 }}>
+          <button className="l3-btn" data-active={tab === "map"} onClick={() => setTab("map")}><FontAwesomeIcon icon={faMapLocationDot} />Map</button>
+          <button className="l3-btn" data-active={tab === "stats"} onClick={() => setTab("stats")}><FontAwesomeIcon icon={faChartColumn} />Stats</button>
+        </div>
+        <div className="l3-muted" style={{ marginLeft: "auto", fontSize: 12 }}>{ov.fix_count.toLocaleString()} reports{ov.bounds ? ` since ${fmtDateTime(ov.bounds[0], tz)}` : ""}</div>
       </div>
 
       {tab === "stats" ? (
-        <div className="min-h-0 flex-1"><Stats hass={hass} groupId={groupId} members={members} groupEntities={group?.entity_ids ?? []} /></div>
+        <div className="l3-page l3-scroll"><Stats hass={hass} groupId={groupId} members={members} groupEntities={group?.entity_ids ?? []} /></div>
       ) : (
-        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[280px_1fr]" style={{ height: "calc(100vh - 110px)" }}>
-          <div className="l3-card flex min-h-0 flex-col overflow-hidden">
-            <div className="flex items-center gap-1 border-b p-2">
-              <button className="l3-btn" onClick={() => setDate(addDays(date, -1))}><FontAwesomeIcon icon={faChevronLeft} /></button>
-              <input type="date" className="l3-input flex-1" value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} />
-              <button className="l3-btn" disabled={date >= today} onClick={() => setDate(addDays(date, 1))}><FontAwesomeIcon icon={faChevronRight} /></button>
+        <>
+          <div className="l3-glass l3-scroll" style={{ position: "absolute", top: 78, left: 16, bottom: 112, width: 316, zIndex: 900, display: "flex", flexDirection: "column", overflow: "auto", padding: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, padding: 2 }}>
+              <button className="l3-btn l3-icon" onClick={() => setDate(addDays(date, -1))}><FontAwesomeIcon icon={faChevronLeft} /></button>
+              <label style={{ flex: 1, textAlign: "center", position: "relative", cursor: "pointer" }}>
+                <div style={{ fontWeight: 650, fontSize: 14 }}>{date === today ? "Today" : dayLabel.split(" ")[0]}</div>
+                <div className="l3-muted" style={{ fontSize: 11 }}>{dayLabel.split(" ").slice(1).join(" ")}</div>
+                <input type="date" value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)}
+                  style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer", width: "100%" }} />
+              </label>
+              <button className="l3-btn l3-icon" disabled={date >= today} onClick={() => setDate(addDays(date, 1))}><FontAwesomeIcon icon={faChevronRight} /></button>
             </div>
-            <div className="overflow-auto">
-              {groupMembers.map((m) => {
-                const i = members.indexOf(m);
-                const d = day?.members[m.entity_id];
-                const n = d?.fixes.length ?? 0;
-                return (
-                  <label key={m.entity_id} className="flex cursor-pointer items-center gap-2 border-b px-3 py-2 text-sm hover:bg-white/5">
-                    <input type="checkbox" checked={visible.has(m.entity_id)} onChange={() => toggle(m.entity_id)} style={{ accentColor: colorFor(i) }} />
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: colorFor(i) }} />
-                    <span className="flex-1 truncate">{m.name}</span>
-                    <span className="l3-muted text-xs">{n ? `${n} pts` : "no data"}</span>
-                  </label>
-                );
-              })}
-              <div className="p-2 text-xs l3-muted">Trips</div>
-              {trips.length === 0 && <div className="px-3 pb-3 text-sm l3-muted">No trips recorded this day.</div>}
-              {trips.map(({ m, s }) => (
-                <button key={m.entity_id + s.start} className="block w-full border-t px-3 py-2 text-left text-sm hover:bg-white/5"
-                  onClick={() => { setT(s.start); const p = s.points[0]; if (p) setFocus({ lat: p[1], lon: p[2] }); }}>
-                  <div className="flex items-center gap-2"><FontAwesomeIcon icon={s.driving ? faCar : faPersonWalking} />
-                    <span className="truncate font-medium">{m.name}</span><span className="ml-auto l3-muted text-xs">{fmtTime(s.start, tz)}</span></div>
-                  <div className="l3-muted text-xs">{s.from ?? "?"} → {s.to ?? "on the move"} · {fmtMiles(s.distance_m)} · {fmtDur(s.end - s.start)}{s.sparse ? " · estimated" : ""}</div>
+
+            <div className="l3-section">People</div>
+            {groupMembers.map((m) => {
+              const i = members.indexOf(m);
+              const n = day?.members[m.entity_id]?.fixes.length ?? 0;
+              const off = !visible.has(m.entity_id);
+              return (
+                <button key={m.entity_id} className="l3-row" onClick={() => toggle(m.entity_id)}>
+                  <span className="l3-avatar" data-off={off} style={{ ["--c" as string]: colorFor(i), backgroundColor: colorFor(i), backgroundImage: m.picture ? `url(${m.picture})` : undefined }}>{m.picture ? "" : initials(m.name)}</span>
+                  <span style={{ flex: 1, minWidth: 0, opacity: off ? 0.45 : 1 }}>
+                    <span style={{ display: "block", fontSize: 14, fontWeight: 550, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</span>
+                  </span>
+                  <span className="l3-pill">{n ? `${n}` : "none"}</span>
                 </button>
-              ))}
-            </div>
+              );
+            })}
+
+            <div className="l3-section">Trips</div>
+            {trips.length === 0 && <div className="l3-muted" style={{ padding: "4px 12px 12px", fontSize: 13 }}>Nothing on the move this day.</div>}
+            {trips.map(({ m, s }) => (
+              <button key={m.entity_id + s.start} className="l3-row" style={{ alignItems: "flex-start" }}
+                onClick={() => { setT(s.start); const p = s.points[0]; if (p) setFocus({ lat: p[1], lon: p[2] }); }}>
+                <span className="l3-avatar" style={{ ["--c" as string]: colorFor(members.indexOf(m)), backgroundColor: "color-mix(in srgb, var(--c) 30%, transparent)", width: "2rem", height: "2rem", boxShadow: "none" }}>
+                  <FontAwesomeIcon icon={s.driving ? faCar : faPersonWalking} />
+                </span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "flex", justifyContent: "space-between", fontSize: 13.5, fontWeight: 550 }}><span>{m.name.split(" ")[0]}</span><span className="l3-muted" style={{ fontWeight: 400 }}>{fmtTime(s.start, tz)}</span></span>
+                  <span className="l3-muted" style={{ display: "block", fontSize: 12 }}>{s.from ?? "?"} → {s.to ?? "on the move"}</span>
+                  <span className="l3-muted" style={{ display: "block", fontSize: 11.5 }}>{fmtMiles(s.distance_m)} · {fmtDur(s.end - s.start)}{s.sparse ? " · estimated" : ""}</span>
+                </span>
+              </button>
+            ))}
           </div>
 
-          <div className="flex min-h-0 flex-col gap-2">
-            <div className="min-h-0 flex-1"><MapView day={day} members={members} visible={visible} t={t} focus={focus} dark={dark} /></div>
-            <div className="l3-card flex items-center gap-3 p-3">
-              <button className="l3-btn" onClick={() => day && setT(day.start)} title="Start of day"><FontAwesomeIcon icon={faBackwardStep} /></button>
-              <button className="l3-btn" data-active={playing} onClick={() => setPlaying((p) => !p)}><FontAwesomeIcon icon={playing ? faPause : faPlay} /></button>
+          <div className="l3-glass" style={{ position: "absolute", left: 16, right: 16, bottom: 16, zIndex: 900, display: "flex", alignItems: "center", gap: 12, padding: "10px 16px 10px 12px" }}>
+            <button className="l3-btn l3-play" onClick={() => setPlaying((p) => !p)}><FontAwesomeIcon icon={playing ? faPause : faPlay} /></button>
+            <button className="l3-btn l3-icon" onClick={() => day && setT(day.start)} title="Back to midnight"><FontAwesomeIcon icon={faBackwardStep} /></button>
+            <div className="l3-track">
+              <div style={{ position: "absolute", left: 0, right: 0, top: "50%", height: 6, transform: "translateY(-50%)", borderRadius: 6, background: "var(--line)" }} />
+              {day && trips.map(({ m, s }) => (
+                <div key={m.entity_id + s.start} className="seg" style={{ left: `${((s.start - day.start) / span) * 100}%`, width: `${Math.max(0.6, ((s.end - s.start) / span) * 100)}%`, background: colorFor(members.indexOf(m)) }} />
+              ))}
+              {day && <div className="seg" style={{ left: 0, width: `${Math.min(100, ((t - day.start) / span) * 100)}%`, background: "color-mix(in srgb, var(--accent) 35%, transparent)", height: 6 }} />}
               <input type="range" className="l3-range" min={day?.start ?? 0} max={(day?.end ?? 1) - 1} step={30} value={t} onChange={(e) => { setPlaying(false); setT(Number(e.target.value)); }} />
-              <div className="w-14 text-right tabular-nums">{fmtTime(t, tz)}</div>
-              <select className="l3-select" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Playback speed">
-                {SPEEDS.map((s) => <option key={s} value={s}>{s / 60} min/s</option>)}
-              </select>
             </div>
+            <div style={{ width: 52, textAlign: "right", fontWeight: 650, fontVariantNumeric: "tabular-nums", fontSize: 15 }}>{fmtTime(t, tz)}</div>
+            <select className="l3-select" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} title="Playback speed">
+              {SPEEDS.map((v) => <option key={v} value={v}>{v / 60}×min</option>)}
+            </select>
           </div>
-        </div>
+        </>
       )}
     </div>
   );

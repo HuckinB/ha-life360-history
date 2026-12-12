@@ -21,11 +21,12 @@ export default function MapView({ day, members, visible, t, focus, dark }: Props
 
   useEffect(() => {
     if (!el.current || map.current) return;
-    const m = L.map(el.current, { zoomControl: true, attributionControl: true }).setView([52.04, -1.32], 10);
+    const m = L.map(el.current, { zoomControl: false, attributionControl: true }).setView([52.04, -1.32], 10);
     L.tileLayer("https://{s}.basemaps.cartocdn.com/{style}/{z}/{x}/{y}{r}.png", {
       maxZoom: 19, subdomains: "abcd", style: dark ? "dark_all" : "light_all",
       attribution: "&copy; OpenStreetMap &copy; CARTO",
     } as L.TileLayerOptions).addTo(m);
+    L.control.zoom({ position: "bottomright" }).addTo(m);
     trails.current = L.layerGroup().addTo(m);
     map.current = m;
     const ro = new ResizeObserver(() => m.invalidateSize());
@@ -46,7 +47,7 @@ export default function MapView({ day, members, visible, t, focus, dark }: Props
       const seen = d.fixes.filter((f) => f[0] <= t);
       if (seen.length > 1) {
         const pts = seen.map((f) => [f[1], f[2]] as L.LatLngTuple);
-        L.polyline(pts, { color: colour, weight: 4, opacity: 0.85 }).addTo(layer);
+        L.polyline(pts, { color: colour, weight: 5, opacity: 0.9, lineCap: "round", lineJoin: "round" }).addTo(layer);
       }
       d.fixes.forEach((f) => bounds.push([f[1], f[2]]));
       d.segments.forEach((s) => {
@@ -75,8 +76,8 @@ export default function MapView({ day, members, visible, t, focus, dark }: Props
       let pin = pins.current.get(mem.entity_id);
       if (!pin) {
         const icon = L.divIcon({
-          className: "", iconSize: [30, 30], iconAnchor: [15, 15],
-          html: `<div class="l3-pin" style="--c:${colorFor(i)};background-image:url('${mem.picture ?? ""}')"></div>`,
+          className: "", iconSize: [34, 34], iconAnchor: [17, 17],
+          html: `<div class="l3-pin" style="--c:${colorFor(i)};${mem.picture ? `background-image:url('${mem.picture}')` : ""}">${mem.picture ? "" : mem.name.slice(0, 1)}</div>`,
         });
         pin = L.marker([pos.lat, pos.lon], { icon, title: mem.name }).addTo(m);
         pins.current.set(mem.entity_id, pin);
@@ -87,5 +88,5 @@ export default function MapView({ day, members, visible, t, focus, dark }: Props
 
   useEffect(() => { if (focus && map.current) map.current.setView([focus.lat, focus.lon], 15); }, [focus]);
 
-  return <div ref={el} className="h-full w-full" />;
+  return <div ref={el} className="l3-map" />;
 }
