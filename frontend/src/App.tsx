@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBackwardStep, faChevronLeft, faChevronRight, faCar, faMapLocationDot, faChartColumn, faPause, faPlay, faPersonWalking, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faBackwardStep, faChevronLeft, faChevronRight, faCar, faMapLocationDot, faChartColumn, faPause, faPlay, faPersonWalking, faUsers, faBars } from "@fortawesome/free-solid-svg-icons";
 import MapView from "./MapView";
 import Stats from "./Stats";
 import type { DayData, Hass, Overview, Trip } from "./types";
@@ -19,6 +19,7 @@ export default function App({ hass }: { hass: Hass }) {
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(SPEEDS[1]);
+  const [side, setSide] = useState(() => window.innerHeight > 720);
   const [focus, setFocus] = useState<{ lat: number; lon: number } | null>(null);
   const dark = hass.themes?.darkMode ?? true;
 
@@ -84,7 +85,7 @@ export default function App({ hass }: { hass: Hass }) {
       {tab === "map" && <MapView day={day} members={members} visible={visible} t={t} focus={focus} dark={dark} />}
 
       <div className="l3-glass" style={{ position: "absolute", top: 16, left: 16, right: 16, zIndex: 1000, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 16px", flexWrap: "wrap" }}>
-        <FontAwesomeIcon icon={faMapLocationDot} style={{ color: "var(--accent)" }} />
+        {tab === "map" && <button className="l3-btn l3-icon" data-active={side} onClick={() => setSide((v) => !v)} title="People and trips"><FontAwesomeIcon icon={faBars} /></button>}
         <div style={{ fontWeight: 700, letterSpacing: "-.01em" }}>Life360 History</div>
         <label style={{ position: "relative", display: "inline-flex", alignItems: "center", marginLeft: 8 }}>
           <FontAwesomeIcon icon={faUsers} className="l3-muted" style={{ position: "absolute", left: 12, pointerEvents: "none", fontSize: 12 }} />
@@ -103,7 +104,7 @@ export default function App({ hass }: { hass: Hass }) {
         <div className="l3-page l3-scroll"><Stats hass={hass} groupId={groupId} members={members} groupEntities={group?.entity_ids ?? []} /></div>
       ) : (
         <>
-          <div className="l3-glass l3-scroll" style={{ position: "absolute", top: 78, left: 16, bottom: 112, width: 316, zIndex: 900, display: "flex", flexDirection: "column", overflow: "auto", padding: 10 }}>
+          {side && <div className="l3-glass l3-scroll" style={{ position: "absolute", top: 78, left: 16, bottom: 112, width: 316, zIndex: 900, display: "flex", flexDirection: "column", overflow: "auto", padding: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, padding: 2 }}>
               <button className="l3-btn l3-icon" onClick={() => setDate(addDays(date, -1))}><FontAwesomeIcon icon={faChevronLeft} /></button>
               <label style={{ flex: 1, textAlign: "center", position: "relative", cursor: "pointer" }}>
@@ -146,7 +147,7 @@ export default function App({ hass }: { hass: Hass }) {
                 </span>
               </button>
             ))}
-          </div>
+          </div>}
 
           <div className="l3-glass" style={{ position: "absolute", left: 16, right: 16, bottom: 16, zIndex: 900, display: "flex", alignItems: "center", gap: 12, padding: "10px 16px 10px 12px" }}>
             <button className="l3-btn l3-play" onClick={() => setPlaying((p) => !p)}><FontAwesomeIcon icon={playing ? faPause : faPlay} /></button>
