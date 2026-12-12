@@ -1,0 +1,15 @@
+{
+  "domain": "life360_history",
+  "name": "Life360 History",
+  "codeowners": ["@HuckinB"],
+  "config_flow": true,
+  "dependencies": ["http"],
+  "after_dependencies": ["recorder", "life360"],
+  "documentation": "https://github.com/HuckinB/ha-life360-history",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/HuckinB/ha-life360-history/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

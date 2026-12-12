@@ -1,0 +1,35 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Life360 History",
+        "description": "Stores every Life360 position report so you can look back through it. Nothing needs configuring."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Life360 History is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Life360 History",
+        "data": {
+          "retention_days": "Days of history to keep"
+        }
+      }
+    }
+  },
+  "services": {
+    "backfill": {
+      "name": "Backfill from recorder",
+      "description": "Import Life360 positions still held by the recorder. Positions already stored are skipped.",
+      "fields": {
+        "days": {
+          "name": "Days",
+          "description": "How many days back to read."
+        }
+      }
+    }
+  }
+}

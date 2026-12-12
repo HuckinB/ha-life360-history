@@ -1,0 +1,10 @@
+backfill:
+  fields:
+    days:
+      required: false
+      default: 12
+      selector:
+        number:
+          min: 1
+          max: 30
+          unit_of_measurement: days
