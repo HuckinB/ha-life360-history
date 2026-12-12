@@ -15,9 +15,11 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .groups import ALL_GROUP_ID, circles_from_raw, dump_manual, load_manual, resolve_groups
+from .insights import apply_names, dump_places, find_meetups, frequent_places, load_places
 from .segments import build_segments, daily_stats, place_summary
 
 MANUAL_KEY = "manual_groups"
+PLACES_KEY = "place_names"
 MAX_RANGE_DAYS = 400
 LIFE360_DOMAIN = "life360"
 
@@ -92,7 +94,7 @@ def _compact(r: dict[str, Any]) -> list[Any]:
 
 @callback
 def async_register(hass: HomeAssistant) -> None:
-    for cmd in (ws_overview, ws_day, ws_stats, ws_save_group, ws_delete_group):
+    for cmd in (ws_overview, ws_day, ws_stats, ws_save_group, ws_delete_group, ws_places, ws_save_place, ws_delete_place, ws_refresh):
         websocket_api.async_register_command(hass, cmd)
 
 
@@ -141,18 +143,21 @@ async def ws_day(hass: HomeAssistant, connection, msg) -> None:
     now = time.time()
 
     def work() -> dict[str, Any]:
+        places = load_places(store.get_meta(PLACES_KEY))
         # Context either side so a stay or trip crossing midnight is shown whole.
         rows = store.fixes(ents, t0 - 86400, t1 + 86400)
         out: dict[str, Any] = {}
+        stays: dict[str, list[dict[str, Any]]] = {}
         for ent, fx in _by_entity(rows).items():
             segs = [
-                s for s in build_segments(fx, now=now) if s["end"] > t0 and s["start"] < t1
+                s for s in apply_names(build_segments(fx, now=now), places) if s["end"] > t0 and s["start"] < t1
             ]
             out[ent] = {"fixes": [_compact(f) for f in fx if t0 <= f["ts"] < t1], "segments": segs}
-        return out
+            stays[ent] = [s for s in segs if s["type"] == "stay"]
+        return {"members": out, "meetups": find_meetups(stays)}
 
     result = await hass.async_add_executor_job(work)
-    connection.send_result(msg["id"], {"start": t0, "end": t1, "members": result})
+    connection.send_result(msg["id"], {"start": t0, "end": t1, **result})
 
 
 @websocket_api.websocket_command({
@@ -180,10 +185,11 @@ async def ws_stats(hass: HomeAssistant, connection, msg) -> None:
     now = time.time()
 
     def work() -> dict[str, Any]:
+        places = load_places(store.get_meta(PLACES_KEY))
         rows = store.fixes(ents, t0 - 86400, t1 + 86400)
         out: dict[str, Any] = {}
         for ent, fx in _by_entity(rows).items():
-            segs = [s for s in build_segments(fx, now=now) if s["end"] > t0 and s["start"] < t1]
+            segs = [s for s in apply_names(build_segments(fx, now=now), places) if s["end"] > t0 and s["start"] < t1]
             out[ent] = {
                 "daily": daily_stats(segs, tz),
                 "places": place_summary(segs),
@@ -228,3 +234,99 @@ async def ws_delete_group(hass: HomeAssistant, connection, msg) -> None:
     await hass.async_add_executor_job(store.set_meta, MANUAL_KEY, dump_manual(manual))
     members = await hass.async_add_executor_job(store.members)
     connection.send_result(msg["id"], {"groups": await _groups(hass, store, members)})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/places",
+    vol.Optional("days", default=90): vol.All(int, vol.Range(min=1, max=366)),
+    vol.Optional("group_id", default=ALL_GROUP_ID): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_places(hass: HomeAssistant, connection, msg) -> None:
+    store = _store(hass)
+    if store is None:
+        connection.send_error(msg["id"], "not_loaded", "Life360 History is not set up")
+        return
+    members = await hass.async_add_executor_job(store.members)
+    ents = _pick(await _groups(hass, store, members), msg["group_id"], None)
+    now = time.time()
+
+    def work() -> list[dict[str, Any]]:
+        places = load_places(store.get_meta(PLACES_KEY))
+        rows = store.fixes(ents, now - msg["days"] * 86400, now + 1)
+        stays = {
+            ent: [s for s in build_segments(fx, now=now) if s["type"] == "stay"]
+            for ent, fx in _by_entity(rows).items()
+        }
+        return frequent_places(stays, places)
+
+    connection.send_result(msg["id"], {"places": await hass.async_add_executor_job(work)})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/save_place",
+    vol.Required("name"): vol.All(str, vol.Length(min=1, max=60)),
+    vol.Required("lat"): vol.Coerce(float),
+    vol.Required("lon"): vol.Coerce(float),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_save_place(hass: HomeAssistant, connection, msg) -> None:
+    store = _store(hass)
+    if store is None:
+        connection.send_error(msg["id"], "not_loaded", "Life360 History is not set up")
+        return
+    from .insights import NAME_RADIUS_M
+    from .segments import haversine_m
+
+    def work() -> None:
+        places = [
+            p for p in load_places(store.get_meta(PLACES_KEY))
+            if haversine_m(p["lat"], p["lon"], msg["lat"], msg["lon"]) > NAME_RADIUS_M
+        ]
+        places.append({"name": msg["name"], "lat": msg["lat"], "lon": msg["lon"]})
+        store.set_meta(PLACES_KEY, dump_places(places))
+
+    await hass.async_add_executor_job(work)
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/delete_place",
+    vol.Required("lat"): vol.Coerce(float),
+    vol.Required("lon"): vol.Coerce(float),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_delete_place(hass: HomeAssistant, connection, msg) -> None:
+    store = _store(hass)
+    if store is None:
+        connection.send_error(msg["id"], "not_loaded", "Life360 History is not set up")
+        return
+    from .insights import NAME_RADIUS_M
+    from .segments import haversine_m
+
+    def work() -> None:
+        places = [
+            p for p in load_places(store.get_meta(PLACES_KEY))
+            if haversine_m(p["lat"], p["lon"], msg["lat"], msg["lon"]) > NAME_RADIUS_M
+        ]
+        store.set_meta(PLACES_KEY, dump_places(places))
+
+    await hass.async_add_executor_job(work)
+    connection.send_result(msg["id"], {})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/refresh",
+    vol.Required("entity_ids"): vol.All([str], vol.Length(max=25)),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_refresh(hass: HomeAssistant, connection, msg) -> None:
+    """Ask Life360 for fresh locations (it then reports every few seconds for about a minute)."""
+    ents = [e for e in msg["entity_ids"] if e.startswith("device_tracker.life360_")]
+    if ents and hass.services.has_service(LIFE360_DOMAIN, "update_location"):
+        await hass.services.async_call(LIFE360_DOMAIN, "update_location", {"entity_id": ents}, blocking=False)
+    connection.send_result(msg["id"], {"requested": len(ents)})

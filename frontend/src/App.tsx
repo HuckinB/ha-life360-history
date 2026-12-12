@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBackwardStep, faChevronLeft, faChevronRight, faCar, faMapLocationDot, faChartColumn, faPause, faPlay, faPersonWalking, faUsers, faBars } from "@fortawesome/free-solid-svg-icons";
+import { faBackwardStep, faChevronLeft, faChevronRight, faCar, faMapLocationDot, faChartColumn, faPause, faPlay, faPersonWalking, faUsers, faBars, faTimeline, faLocationDot, faArrowsRotate } from "@fortawesome/free-solid-svg-icons";
 import MapView from "./MapView";
 import Stats from "./Stats";
+import Day from "./Day";
+import Places from "./Places";
 import type { DayData, Hass, Overview, Trip } from "./types";
 import { addDays, colorFor, fmtDateTime, fmtDur, fmtMiles, fmtTime, isoDate } from "./util";
 
@@ -10,7 +12,7 @@ const SPEEDS = [60, 300, 900, 1800]; // timeline seconds per real second
 
 export default function App({ hass }: { hass: Hass }) {
   const [ov, setOv] = useState<Overview | null>(null);
-  const [tab, setTab] = useState<"map" | "stats">("map");
+  const [tab, setTab] = useState<"map" | "day" | "stats" | "places">("map");
   const [groupId, setGroupId] = useState("all");
   const [date, setDate] = useState(isoDate(new Date()));
   const [day, setDay] = useState<DayData | null>(null);
@@ -19,6 +21,7 @@ export default function App({ hass }: { hass: Hass }) {
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(SPEEDS[1]);
+  const [refreshing, setRefreshing] = useState(false);
   const [side, setSide] = useState(() => window.innerHeight > 720);
   const [focus, setFocus] = useState<{ lat: number; lon: number } | null>(null);
   const dark = hass.themes?.darkMode ?? true;
@@ -95,13 +98,22 @@ export default function App({ hass }: { hass: Hass }) {
         </label>
         <div style={{ display: "flex", gap: 6, marginLeft: 4 }}>
           <button className="l3-btn" data-active={tab === "map"} onClick={() => setTab("map")}><FontAwesomeIcon icon={faMapLocationDot} />Map</button>
+          <button className="l3-btn" data-active={tab === "day"} onClick={() => setTab("day")}><FontAwesomeIcon icon={faTimeline} />Day</button>
           <button className="l3-btn" data-active={tab === "stats"} onClick={() => setTab("stats")}><FontAwesomeIcon icon={faChartColumn} />Stats</button>
+          <button className="l3-btn" data-active={tab === "places"} onClick={() => setTab("places")}><FontAwesomeIcon icon={faLocationDot} />Places</button>
         </div>
-        <div className="l3-muted" style={{ marginLeft: "auto", fontSize: 12 }}>{ov.fix_count.toLocaleString()} reports{ov.bounds ? ` since ${fmtDateTime(ov.bounds[0], tz)}` : ""}</div>
+        <button className="l3-btn" style={{ marginLeft: "auto" }} title="Ask Life360 for fresh locations (shown for about a minute)" disabled={refreshing}
+          onClick={async () => { setRefreshing(true); try { await hass.callWS({ type: "life360_history/refresh", entity_ids: [...visible].slice(0, 25) }); } finally { setTimeout(() => setRefreshing(false), 15000); } }}>
+          <FontAwesomeIcon icon={faArrowsRotate} spin={refreshing} />{refreshing ? "Asked" : "Refresh now"}</button>
+        <div className="l3-muted" style={{ fontSize: 12 }}>{ov.fix_count.toLocaleString()} reports{ov.bounds ? ` since ${fmtDateTime(ov.bounds[0], tz)}` : ""}</div>
       </div>
 
       {tab === "stats" ? (
         <div className="l3-page l3-scroll"><Stats hass={hass} groupId={groupId} members={members} groupEntities={group?.entity_ids ?? []} /></div>
+      ) : tab === "day" ? (
+        <div className="l3-page l3-scroll"><Day day={day} members={members} groupMembers={groupMembers} date={date} setDate={setDate} tz={tz} /></div>
+      ) : tab === "places" ? (
+        <div className="l3-page l3-scroll"><Places hass={hass} groupId={groupId} members={members} /></div>
       ) : (
         <>
           {side && <div className="l3-glass l3-scroll" style={{ position: "absolute", top: 78, left: 16, bottom: 112, width: 316, zIndex: 900, display: "flex", flexDirection: "column", overflow: "auto", padding: 10 }}>

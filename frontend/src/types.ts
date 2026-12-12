@@ -17,7 +17,9 @@ export interface Trip {
   points: [number, number, number, number | null][];
 }
 export type Segment = Stay | Trip;
-export interface DayData { start: number; end: number; members: Record<string, { fixes: Fix[]; segments: Segment[] }> }
+export interface Meetup { members: string[]; start: number; end: number; lat: number; lon: number; label: string }
+export interface FreqPlace { lat: number; lon: number; visits: number; total_s: number; members: string[]; label: string; named: boolean }
+export interface DayData { start: number; end: number; meetups: Meetup[]; members: Record<string, { fixes: Fix[]; segments: Segment[] }> }
 export interface DayStat { distance_m: number; trips: number; drive_s: number; home_s: number; away_s: number; max_kmh: number | null; places: Record<string, number> }
 export interface MemberStats { daily: Record<string, DayStat>; places: { label: string; total_s: number; visits: number; last_end: number }[]; trip_count: number }
 export interface StatsData { start: number; end: number; members: Record<string, MemberStats> }
