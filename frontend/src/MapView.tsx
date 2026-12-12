@@ -23,7 +23,7 @@ export default function MapView({ day, members, visible, t, focus, dark }: Props
     if (!el.current || map.current) return;
     const m = L.map(el.current, { zoomControl: false, attributionControl: true }).setView([52.04, -1.32], 10);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19, className: dark ? "l3-tiles-dark" : "", attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin", className: dark ? "l3-tiles-dark" : "", attribution: "&copy; OpenStreetMap contributors",
     }).addTo(m);
     L.control.zoom({ position: "bottomright" }).addTo(m);
     trails.current = L.layerGroup().addTo(m);

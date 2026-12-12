@@ -21561,6 +21561,7 @@ function f2({ day: c, members: m, visible: d, t: p, focus: _, dark: x }) {
     const w = Vi.map(E.current, { zoomControl: !1, attributionControl: !0 }).setView([52.04, -1.32], 10);
     Vi.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
+      referrerPolicy: "strict-origin-when-cross-origin",
       className: x ? "l3-tiles-dark" : "",
       attribution: "&copy; OpenStreetMap contributors"
     }).addTo(w), Vi.control.zoom({ position: "bottomright" }).addTo(w), U.current = Vi.layerGroup().addTo(w), B.current = w;
