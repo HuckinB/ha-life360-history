@@ -35,7 +35,7 @@ class Life360HistoryPanel extends HTMLElement {
     global.textContent = (appCss.match(/@property[^{]+\{[^}]*\}/g) ?? []).join("\n");
     document.head.appendChild(global);
     this.style.display = "block";
-    this.style.height = "100%";
+    this.style.height = "calc(100vh - var(--header-height, 56px))";
     this.style.overflow = "auto";
     this.root = createRoot(host);
     // callWS is read through a getter so the app always uses the latest connection.
