@@ -3,7 +3,7 @@
   "name": "Life360 History",
   "codeowners": ["@HuckinB"],
   "config_flow": true,
-  "dependencies": ["http", "websocket_api"],
+  "dependencies": ["http", "websocket_api", "frontend", "panel_custom"],
   "after_dependencies": ["recorder", "life360"],
   "documentation": "https://github.com/HuckinB/ha-life360-history",
   "integration_type": "service",

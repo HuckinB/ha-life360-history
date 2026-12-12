@@ -1,0 +1,23 @@
+export interface Hass {
+  callWS<T = unknown>(msg: Record<string, unknown>): Promise<T>;
+  themes?: { darkMode?: boolean };
+}
+export interface Member { entity_id: string; name: string; picture: string | null; last_ts: number | null; fix_count: number }
+export interface Group { id: string; name: string; source: "all" | "life360" | "custom"; entity_ids: string[] }
+export interface Overview {
+  members: Member[]; groups: Group[]; bounds: [number, number] | null; fix_count: number;
+  time_zone: string; now: number; default_group: string;
+}
+/** [ts, lat, lon, speed km/h, accuracy m, battery %, driving 0|1, zone] */
+export type Fix = [number, number, number, number | null, number | null, number | null, number, string | null];
+export interface Stay { type: "stay"; start: number; end: number; lat: number; lon: number; label: string; fix_count: number; ongoing: boolean }
+export interface Trip {
+  type: "trip"; start: number; end: number; from: string | null; to: string | null; distance_m: number;
+  max_kmh: number | null; avg_kmh: number; driving: boolean; sparse: boolean; ongoing: boolean;
+  points: [number, number, number, number | null][];
+}
+export type Segment = Stay | Trip;
+export interface DayData { start: number; end: number; members: Record<string, { fixes: Fix[]; segments: Segment[] }> }
+export interface DayStat { distance_m: number; trips: number; drive_s: number; home_s: number; away_s: number; max_kmh: number | null; places: Record<string, number> }
+export interface MemberStats { daily: Record<string, DayStat>; places: { label: string; total_s: number; visits: number; last_end: number }[]; trip_count: number }
+export interface StatsData { start: number; end: number; members: Record<string, MemberStats> }

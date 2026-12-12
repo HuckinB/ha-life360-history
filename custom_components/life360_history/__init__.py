@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import timedelta
 
 import voluptuous as vol
@@ -20,7 +21,7 @@ from .const import (
     FLUSH_SECONDS,
     SERVICE_BACKFILL,
 )
-from . import api
+from . import api, panel
 from .manager import HistoryManager
 from .store import HistoryStore
 
@@ -47,6 +48,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HistoryConfigEntry) -> b
 
     manager.snapshot_current_states()
     await manager.async_flush()
+    await panel.async_register_panel(hass, str(int(time.time())))
+    entry.async_on_unload(lambda: panel.async_remove_panel(hass))
 
     @callback
     def _is_tracker(data: dict) -> bool:
