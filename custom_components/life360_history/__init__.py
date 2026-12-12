@@ -20,6 +20,7 @@ from .const import (
     FLUSH_SECONDS,
     SERVICE_BACKFILL,
 )
+from . import api
 from .manager import HistoryManager
 from .store import HistoryStore
 
@@ -34,6 +35,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             await entry.runtime_data.async_backfill(call.data["days"])
 
     hass.services.async_register(DOMAIN, SERVICE_BACKFILL, _backfill, schema=BACKFILL_SCHEMA)
+    api.async_register(hass)
     return True
 
 
