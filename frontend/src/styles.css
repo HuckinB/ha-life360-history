@@ -69,3 +69,4 @@
 .leaflet-bottom.leaflet-right .leaflet-control-zoom { margin: 0 16px 100px 0; }
 .leaflet-bottom.leaflet-right .leaflet-control-attribution { margin-bottom: 84px; }
 .l3-card td { padding: 10px 12px; }
+.l3-tiles-dark { filter: invert(1) hue-rotate(180deg) brightness(.88) contrast(.92) saturate(.55); }

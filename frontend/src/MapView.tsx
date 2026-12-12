@@ -22,10 +22,9 @@ export default function MapView({ day, members, visible, t, focus, dark }: Props
   useEffect(() => {
     if (!el.current || map.current) return;
     const m = L.map(el.current, { zoomControl: false, attributionControl: true }).setView([52.04, -1.32], 10);
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/{style}/{z}/{x}/{y}{r}.png", {
-      maxZoom: 19, subdomains: "abcd", style: dark ? "dark_all" : "light_all",
-      attribution: "&copy; OpenStreetMap &copy; CARTO",
-    } as L.TileLayerOptions).addTo(m);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19, className: dark ? "l3-tiles-dark" : "", attribution: "&copy; OpenStreetMap contributors",
+    }).addTo(m);
     L.control.zoom({ position: "bottomright" }).addTo(m);
     trails.current = L.layerGroup().addTo(m);
     map.current = m;
