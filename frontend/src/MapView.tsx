@@ -44,6 +44,7 @@ export default function MapView({ day, members, visible, t, focus, dark, wheelzL
     members.forEach((mem, i) => {
       const d = day?.members[mem.entity_id];
       if (!d || !visible.has(mem.entity_id)) return;
+      if (wheelzLive && wheelzLive[mem.entity_id]) return; // live Wheelz marker replaces trail + pin
       const colour = colorFor(i);
       const seen = d.fixes.filter((f) => f[0] <= t);
       if (seen.length > 1) {
@@ -62,7 +63,7 @@ export default function MapView({ day, members, visible, t, focus, dark, wheelzL
       m.fitBounds(L.latLngBounds(bounds).pad(0.15), { maxZoom: 15 });
       fitted.current = day;
     }
-  }, [day, members, visible, t]);
+  }, [day, members, visible, t, wheelzLive]);
 
   // Moving pins.
   useEffect(() => {
@@ -70,6 +71,7 @@ export default function MapView({ day, members, visible, t, focus, dark, wheelzL
     if (!m) return;
     const live = new Set<string>();
     members.forEach((mem, i) => {
+      if (wheelzLive && wheelzLive[mem.entity_id]) return; // live Wheelz marker replaces trail + pin
       const d = day?.members[mem.entity_id];
       const pos = d && visible.has(mem.entity_id) ? positionAt(d.fixes, t) : null;
       if (!pos) return;
@@ -85,7 +87,7 @@ export default function MapView({ day, members, visible, t, focus, dark, wheelzL
       } else pin.setLatLng([pos.lat, pos.lon]);
     });
     for (const [id, pin] of pins.current) if (!live.has(id)) { pin.remove(); pins.current.delete(id); }
-  }, [day, members, visible, t]);
+  }, [day, members, visible, t, wheelzLive]);
 
   // Live Wheelz driving positions - a distinct marker, more accurate in real time than the
   // Life360-derived pin above since Wheelz reports every few seconds while driving.
