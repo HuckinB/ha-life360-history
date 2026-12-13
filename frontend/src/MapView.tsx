@@ -22,7 +22,24 @@ export default function MapView({ day, members, visible, t, focus, dark, wheelzL
   const liveRoutes = useRef<L.LayerGroup | null>(null);
   const pins = useRef<Map<string, L.Marker>>(new Map());
   const livePins = useRef<Map<string, L.Marker>>(new Map());
+  const liveRaf = useRef<Map<string, number>>(new Map());
   const fitted = useRef<DayData | null>(null);
+
+  // Glide a live marker to its new position over the poll interval instead of
+  // teleporting there, so it reads as movement rather than a jump every few seconds.
+  const glideTo = (pin: L.Marker, lat: number, lon: number, id: string, ms = 3600) => {
+    const prevFrame = liveRaf.current.get(id);
+    if (prevFrame) cancelAnimationFrame(prevFrame);
+    const from = pin.getLatLng();
+    const start = performance.now();
+    const step = (now: number) => {
+      const k = Math.min(1, (now - start) / ms);
+      pin.setLatLng([from.lat + (lat - from.lat) * k, from.lng + (lon - from.lng) * k]);
+      if (k < 1) liveRaf.current.set(id, requestAnimationFrame(step));
+      else liveRaf.current.delete(id);
+    };
+    liveRaf.current.set(id, requestAnimationFrame(step));
+  };
 
   useEffect(() => {
     if (!el.current || map.current) return;
@@ -36,7 +53,11 @@ export default function MapView({ day, members, visible, t, focus, dark, wheelzL
     map.current = m;
     const ro = new ResizeObserver(() => m.invalidateSize());
     ro.observe(el.current);
-    return () => { ro.disconnect(); m.remove(); map.current = null; pins.current.clear(); };
+    return () => {
+      ro.disconnect(); m.remove(); map.current = null; pins.current.clear();
+      for (const raf of liveRaf.current.values()) cancelAnimationFrame(raf);
+      liveRaf.current.clear();
+    };
   }, [dark]);
 
   // Trails up to the scrubbed time.
@@ -129,12 +150,18 @@ export default function MapView({ day, members, visible, t, focus, dark, wheelzL
         pin.bindTooltip("", { permanent: true, direction: "top", offset: [0, -16], className: "l3-live-label" });
         livePins.current.set(entityId, pin);
       } else {
-        pin.setLatLng([pos.lat, pos.lon]);
+        glideTo(pin, pos.lat, pos.lon, entityId);
       }
       pin.setTooltipContent(`${name}${speedLabel ? ` · ${speedLabel}` : ""}${following ? " · tracking" : ""}`);
-      if (following) m.panTo([pos.lat, pos.lon], { animate: true, duration: 1 });
+      // Pan over the same span as the glide above (minus a hair) so the view drifts
+      // along with the marker instead of snapping ahead of it and waiting.
+      if (following) m.panTo([pos.lat, pos.lon], { animate: true, duration: 3.4, easeLinearity: 1 });
     }
-    for (const [id, pin] of livePins.current) if (!seen.has(id)) { pin.remove(); livePins.current.delete(id); }
+    for (const [id, pin] of livePins.current) if (!seen.has(id)) {
+      pin.remove(); livePins.current.delete(id);
+      const raf = liveRaf.current.get(id);
+      if (raf) { cancelAnimationFrame(raf); liveRaf.current.delete(id); }
+    }
   }, [wheelzLive, members, visible, followId, onLocate]);
 
   useEffect(() => { if (focus && map.current) map.current.setView([focus.lat, focus.lon], 15); }, [focus]);
