@@ -67,7 +67,9 @@ export default function Day({ day, members, groupMembers, date, setDate, tz }: P
                     const l = Math.max(0, (s.start - day.start) / span) * 100;
                     const w = (Math.min(s.end, day.end) - Math.max(s.start, day.start)) / span * 100;
                     const label = s.type === "stay" ? s.label : `${s.from ?? "?"} → ${s.to ?? "…"}`;
-                    const tip = `${m.name}: ${label} (${fmtTime(s.start, tz)}–${fmtTime(s.end, tz)}, ${fmtDur(s.end - s.start)})`;
+                    const wz = s.type === "trip" && s.wheelz;
+                    const tip = `${m.name}: ${label} (${fmtTime(s.start, tz)}–${fmtTime(s.end, tz)}, ${fmtDur(s.end - s.start)})`
+                      + (wz ? ` · ${wz.max_mph != null ? Math.round(wz.max_mph) + " mph peak" : ""}${wz.stop_count != null ? `, ${wz.stop_count} stops` : ""}${wz.vehicle ? `, ${wz.vehicle}` : ""} (Wheelz)` : "");
                     return <div key={s.start} onMouseEnter={() => setHover(tip)} onMouseLeave={() => setHover(null)}
                       style={{ position: "absolute", left: `${l}%`, width: `${Math.max(w, 0.4)}%`, top: 0, bottom: 0,
                         background: s.type === "stay" ? placeColor(s.label) : "repeating-linear-gradient(135deg, var(--accent) 0 5px, color-mix(in srgb, var(--accent) 45%, transparent) 5px 10px)",

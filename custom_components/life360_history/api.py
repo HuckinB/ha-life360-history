@@ -17,17 +17,32 @@ from .const import DOMAIN
 from .groups import ALL_GROUP_ID, circles_from_raw, dump_manual, load_manual, resolve_groups
 from .insights import apply_names, dump_places, find_meetups, frequent_places, load_places
 from .segments import build_segments, daily_stats, place_summary
+from .wheelz_link import dump_links, load_links, match_drive
 
 MANUAL_KEY = "manual_groups"
 PLACES_KEY = "place_names"
+WHEELZ_LINKS_KEY = "wheelz_links"
 MAX_RANGE_DAYS = 400
 LIFE360_DOMAIN = "life360"
+WHEELZ_DOMAIN = "wheelz_history"
 
 
 def _store(hass: HomeAssistant):
     for entry in hass.config_entries.async_loaded_entries(DOMAIN):
         return entry.runtime_data.store
     return None
+
+
+def _wheelz_entry(hass: HomeAssistant):
+    """The loaded Wheelz History config entry, if that integration is set up too."""
+    for entry in hass.config_entries.async_loaded_entries(WHEELZ_DOMAIN):
+        return entry
+    return None
+
+
+def _wheelz_store(hass: HomeAssistant):
+    entry = _wheelz_entry(hass)
+    return entry.runtime_data.store if entry else None
 
 
 async def _circles(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
@@ -94,7 +109,11 @@ def _compact(r: dict[str, Any]) -> list[Any]:
 
 @callback
 def async_register(hass: HomeAssistant) -> None:
-    for cmd in (ws_overview, ws_day, ws_stats, ws_save_group, ws_delete_group, ws_places, ws_save_place, ws_delete_place, ws_refresh):
+    for cmd in (
+        ws_overview, ws_day, ws_stats, ws_save_group, ws_delete_group, ws_places,
+        ws_save_place, ws_delete_place, ws_refresh, ws_wheelz_friends, ws_save_link,
+        ws_wheelz_live,
+    ):
         websocket_api.async_register_command(hass, cmd)
 
 
@@ -109,6 +128,7 @@ async def ws_overview(hass: HomeAssistant, connection, msg) -> None:
     members = await hass.async_add_executor_job(store.members)
     bounds = await hass.async_add_executor_job(store.bounds)
     count = await hass.async_add_executor_job(store.count)
+    links = load_links(await hass.async_add_executor_job(store.get_meta, WHEELZ_LINKS_KEY))
     connection.send_result(msg["id"], {
         "members": members,
         "groups": await _groups(hass, store, members),
@@ -117,6 +137,8 @@ async def ws_overview(hass: HomeAssistant, connection, msg) -> None:
         "time_zone": str(dt_util.get_default_time_zone()),
         "now": time.time(),
         "default_group": ALL_GROUP_ID,
+        "wheelz_available": _wheelz_entry(hass) is not None,
+        "wheelz_links": links,
     })
 
 
@@ -141,17 +163,30 @@ async def ws_day(hass: HomeAssistant, connection, msg) -> None:
     members = await hass.async_add_executor_job(store.members)
     ents = _pick(await _groups(hass, store, members), msg["group_id"], msg.get("entity_ids"))
     now = time.time()
+    links = load_links(await hass.async_add_executor_job(store.get_meta, WHEELZ_LINKS_KEY))
+    wheelz_store = _wheelz_store(hass)
 
     def work() -> dict[str, Any]:
         places = load_places(store.get_meta(PLACES_KEY))
         # Context either side so a stay or trip crossing midnight is shown whole.
         rows = store.fixes(ents, t0 - 86400, t1 + 86400)
+        wheelz_drives: dict[str, list[dict[str, Any]]] = {}
+        if wheelz_store is not None:
+            for uname in set(links.values()):
+                wheelz_drives[uname] = wheelz_store.drives([uname], t0 - 86400, t1 + 86400)
         out: dict[str, Any] = {}
         stays: dict[str, list[dict[str, Any]]] = {}
         for ent, fx in _by_entity(rows).items():
             segs = [
                 s for s in apply_names(build_segments(fx, now=now), places) if s["end"] > t0 and s["start"] < t1
             ]
+            drives = wheelz_drives.get(links.get(ent, ""), [])
+            if drives:
+                for seg in segs:
+                    if seg["type"] == "trip":
+                        wz = match_drive(seg, drives)
+                        if wz is not None:
+                            seg["wheelz"] = wz
             out[ent] = {"fixes": [_compact(f) for f in fx if t0 <= f["ts"] < t1], "segments": segs}
             stays[ent] = [s for s in segs if s["type"] == "stay"]
         return {"members": out, "meetups": find_meetups(stays)}
@@ -330,3 +365,66 @@ async def ws_refresh(hass: HomeAssistant, connection, msg) -> None:
     if ents and hass.services.has_service(LIFE360_DOMAIN, "update_location"):
         await hass.services.async_call(LIFE360_DOMAIN, "update_location", {"entity_id": ents}, blocking=False)
     connection.send_result(msg["id"], {"requested": len(ents)})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/wheelz_friends"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_wheelz_friends(hass: HomeAssistant, connection, msg) -> None:
+    """Who's available to link to a Life360 member: your own Wheelz account plus
+    every friend getFriendsOverview has told it about."""
+    entry = _wheelz_entry(hass)
+    if entry is None:
+        connection.send_result(msg["id"], {"available": False, "friends": []})
+        return
+    friends = await hass.async_add_executor_job(entry.runtime_data.store.friends)
+    rows = [{"username": entry.data.get("username"), "display_name": "My own Wheelz account", "is_driving": False}]
+    rows += [
+        {"username": f["username"], "display_name": f["display_name"], "is_driving": bool(f["is_driving"])}
+        for f in friends
+    ]
+    connection.send_result(msg["id"], {"available": True, "friends": rows})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/save_link",
+    vol.Required("entity_id"): str,
+    vol.Optional("wheelz_username"): vol.Any(str, None),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_save_link(hass: HomeAssistant, connection, msg) -> None:
+    store = _store(hass)
+    if store is None:
+        connection.send_error(msg["id"], "not_loaded", "Life360 History is not set up")
+        return
+    links = load_links(await hass.async_add_executor_job(store.get_meta, WHEELZ_LINKS_KEY))
+    username = msg.get("wheelz_username")
+    if username:
+        links[msg["entity_id"]] = username
+    else:
+        links.pop(msg["entity_id"], None)
+    await hass.async_add_executor_job(store.set_meta, WHEELZ_LINKS_KEY, dump_links(links))
+    connection.send_result(msg["id"], {"links": links})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/wheelz_live"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_wheelz_live(hass: HomeAssistant, connection, msg) -> None:
+    """Live driving position for every linked member currently on a drive, for the map."""
+    store = _store(hass)
+    wheelz_store = _wheelz_store(hass)
+    if store is None or wheelz_store is None:
+        connection.send_result(msg["id"], {"live": {}})
+        return
+    links = load_links(await hass.async_add_executor_job(store.get_meta, WHEELZ_LINKS_KEY))
+    friends_by_username = {
+        f["username"]: f for f in await hass.async_add_executor_job(wheelz_store.friends)
+    }
+    live: dict[str, Any] = {}
+    for entity_id, username in links.items():
+        f = friends_by_username.get(username)
+        if f and f["is_driving"] and f["last_lat"] is not None:
+            live[entity_id] = {"lat": f["last_lat"], "lon": f["last_lon"], "username": username}
+    connection.send_result(msg["id"], {"live": live})

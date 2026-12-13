@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBackwardStep, faChevronLeft, faChevronRight, faCar, faMapLocationDot, faChartColumn, faPause, faPlay, faPersonWalking, faUsers, faBars, faTimeline, faLocationDot, faArrowsRotate } from "@fortawesome/free-solid-svg-icons";
+import { faBackwardStep, faChevronLeft, faChevronRight, faCar, faMapLocationDot, faChartColumn, faPause, faPlay, faPersonWalking, faUsers, faBars, faTimeline, faLocationDot, faArrowsRotate, faLink } from "@fortawesome/free-solid-svg-icons";
 import MapView from "./MapView";
 import Stats from "./Stats";
 import Day from "./Day";
 import Places from "./Places";
-import type { DayData, Hass, Overview, Trip } from "./types";
+import Links from "./Links";
+import type { DayData, Hass, Overview, Trip, WheelzLiveData } from "./types";
 import { addDays, colorFor, fmtDateTime, fmtDur, fmtMiles, fmtTime, isoDate } from "./util";
 
 const SPEEDS = [60, 300, 900, 1800]; // timeline seconds per real second
 
 export default function App({ hass }: { hass: Hass }) {
   const [ov, setOv] = useState<Overview | null>(null);
-  const [tab, setTab] = useState<"map" | "day" | "stats" | "places">("map");
+  const [tab, setTab] = useState<"map" | "day" | "stats" | "places" | "links">("map");
+  const [wheelzLinks, setWheelzLinks] = useState<Record<string, string>>({});
+  const [wheelzLive, setWheelzLive] = useState<WheelzLiveData["live"]>({});
   const [groupId, setGroupId] = useState("all");
   const [date, setDate] = useState(isoDate(new Date()));
   const [day, setDay] = useState<DayData | null>(null);
@@ -29,6 +32,7 @@ export default function App({ hass }: { hass: Hass }) {
   useEffect(() => {
     hass.callWS<Overview>({ type: "life360_history/overview" }).then((o) => {
       setOv(o);
+      setWheelzLinks(o.wheelz_links);
       const fam = o.groups.find((g) => g.name.toLowerCase() === "family");
       setGroupId(fam?.id ?? o.default_group);
     }).catch((e) => setError(e?.message ?? String(e)));
@@ -72,6 +76,17 @@ export default function App({ hass }: { hass: Hass }) {
 
   const toggle = useCallback((id: string) => setHidden((h) => { const n = new Set(h); n.has(id) ? n.delete(id) : n.add(id); return n; }), []);
 
+  // Live Wheelz driving positions, polled while watching the map on today's date.
+  useEffect(() => {
+    if (!ov?.wheelz_available || tab !== "map" || date !== isoDate(new Date())) return;
+    let live = true;
+    const poll = () => hass.callWS<WheelzLiveData>({ type: "life360_history/wheelz_live" })
+      .then((r) => live && setWheelzLive(r.live)).catch(() => {});
+    poll();
+    const id = setInterval(poll, 15000);
+    return () => { live = false; clearInterval(id); };
+  }, [hass, ov, tab, date]);
+
   if (error) return <div className="l3-root" style={{ padding: 24, color: "#f87171" }}>Could not load: {error}</div>;
   if (!ov) return <div className="l3-root l3-muted" style={{ padding: 24 }}>Loading…</div>;
   const tz = ov.time_zone;
@@ -85,7 +100,7 @@ export default function App({ hass }: { hass: Hass }) {
 
   return (
     <div className="l3-root">
-      {tab === "map" && <MapView day={day} members={members} visible={visible} t={t} focus={focus} dark={dark} />}
+      {tab === "map" && <MapView day={day} members={members} visible={visible} t={t} focus={focus} dark={dark} wheelzLive={wheelzLive} />}
 
       <div className="l3-glass" style={{ position: "absolute", top: 16, left: 16, right: 16, zIndex: 1000, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 16px", flexWrap: "wrap" }}>
         {tab === "map" && <button className="l3-btn l3-icon" data-active={side} onClick={() => setSide((v) => !v)} title="People and trips"><FontAwesomeIcon icon={faBars} /></button>}
@@ -101,6 +116,7 @@ export default function App({ hass }: { hass: Hass }) {
           <button className="l3-btn" data-active={tab === "day"} onClick={() => setTab("day")}><FontAwesomeIcon icon={faTimeline} />Day</button>
           <button className="l3-btn" data-active={tab === "stats"} onClick={() => setTab("stats")}><FontAwesomeIcon icon={faChartColumn} />Stats</button>
           <button className="l3-btn" data-active={tab === "places"} onClick={() => setTab("places")}><FontAwesomeIcon icon={faLocationDot} />Places</button>
+          {ov.wheelz_available && <button className="l3-btn" data-active={tab === "links"} onClick={() => setTab("links")}><FontAwesomeIcon icon={faLink} />Wheelz</button>}
         </div>
         <button className="l3-btn" style={{ marginLeft: "auto" }} title="Ask Life360 for fresh locations (shown for about a minute)" disabled={refreshing}
           onClick={async () => { setRefreshing(true); try { await hass.callWS({ type: "life360_history/refresh", entity_ids: [...visible].slice(0, 25) }); } finally { setTimeout(() => setRefreshing(false), 15000); } }}>
@@ -114,6 +130,8 @@ export default function App({ hass }: { hass: Hass }) {
         <div className="l3-page l3-scroll"><Day day={day} members={members} groupMembers={groupMembers} date={date} setDate={setDate} tz={tz} /></div>
       ) : tab === "places" ? (
         <div className="l3-page l3-scroll"><Places hass={hass} groupId={groupId} members={members} /></div>
+      ) : tab === "links" ? (
+        <div className="l3-page l3-scroll"><Links hass={hass} members={members} links={wheelzLinks} onLinksChanged={setWheelzLinks} /></div>
       ) : (
         <>
           {side && <div className="l3-glass l3-scroll" style={{ position: "absolute", top: 78, left: 16, bottom: 112, width: 316, zIndex: 900, display: "flex", flexDirection: "column", overflow: "auto", padding: 10 }}>
@@ -156,6 +174,14 @@ export default function App({ hass }: { hass: Hass }) {
                   <span style={{ display: "flex", justifyContent: "space-between", fontSize: 13.5, fontWeight: 550 }}><span>{m.name.split(" ")[0]}</span><span className="l3-muted" style={{ fontWeight: 400 }}>{fmtTime(s.start, tz)}</span></span>
                   <span className="l3-muted" style={{ display: "block", fontSize: 12 }}>{s.from ?? "?"} → {s.to ?? "on the move"}</span>
                   <span className="l3-muted" style={{ display: "block", fontSize: 11.5 }}>{fmtMiles(s.distance_m)} · {fmtDur(s.end - s.start)}{s.sparse ? " · estimated" : ""}</span>
+                  {s.wheelz && (
+                    <span style={{ display: "block", fontSize: 11, color: "var(--accent)" }}>
+                      <FontAwesomeIcon icon={faCar} style={{ marginRight: 4, fontSize: 9 }} />
+                      {s.wheelz.max_mph != null ? `${Math.round(s.wheelz.max_mph)} mph peak` : ""}
+                      {s.wheelz.stop_count != null ? ` · ${s.wheelz.stop_count} stops` : ""}
+                      {s.wheelz.vehicle ? ` · ${s.wheelz.vehicle}` : ""}
+                    </span>
+                  )}
                 </span>
               </button>
             ))}
