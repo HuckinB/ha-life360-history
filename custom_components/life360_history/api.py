@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import date, datetime, time as dtime, timedelta
 from typing import Any
@@ -426,5 +427,17 @@ async def ws_wheelz_live(hass: HomeAssistant, connection, msg) -> None:
     for entity_id, username in links.items():
         f = friends_by_username.get(username)
         if f and f["is_driving"] and f["last_lat"] is not None:
-            live[entity_id] = {"lat": f["last_lat"], "lon": f["last_lon"], "username": username}
+            route_json = f["last_route_json"] if "last_route_json" in f.keys() else None
+            try:
+                route = json.loads(route_json) if route_json else []
+            except ValueError:
+                route = []
+            live[entity_id] = {
+                "lat": f["last_lat"],
+                "lon": f["last_lon"],
+                "username": username,
+                "speed_mph": f["last_speed_mph"] if "last_speed_mph" in f.keys() else None,
+                "heading": f["last_heading"] if "last_heading" in f.keys() else None,
+                "route": route,
+            }
     connection.send_result(msg["id"], {"live": live})

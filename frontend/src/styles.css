@@ -70,3 +70,6 @@
 .leaflet-bottom.leaflet-right .leaflet-control-attribution { margin-bottom: 84px; }
 .l3-card td { padding: 10px 12px; }
 .l3-tiles-dark { filter: invert(1) hue-rotate(180deg) brightness(.88) contrast(.92) saturate(.55); }
+.l3-live-label.leaflet-tooltip { background: var(--glass-solid); color: var(--fg); border: 1px solid var(--line); border-radius: 999px;
+  padding: 3px 10px; font: 650 11.5px Inter, system-ui; box-shadow: 0 4px 14px rgba(0,0,0,.5); white-space: nowrap; }
+.l3-live-label.leaflet-tooltip::before { display: none; }

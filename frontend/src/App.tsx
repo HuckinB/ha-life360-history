@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBackwardStep, faChevronLeft, faChevronRight, faCar, faMapLocationDot, faChartColumn, faPause, faPlay, faPersonWalking, faUsers, faBars, faTimeline, faLocationDot, faArrowsRotate, faLink } from "@fortawesome/free-solid-svg-icons";
+import { faBackwardStep, faChevronLeft, faChevronRight, faCar, faMapLocationDot, faChartColumn, faPause, faPlay, faPersonWalking, faUsers, faBars, faTimeline, faLocationDot, faLocationCrosshairs, faArrowsRotate, faLink, faXmark } from "@fortawesome/free-solid-svg-icons";
 import MapView from "./MapView";
 import Stats from "./Stats";
 import Day from "./Day";
 import Places from "./Places";
 import Links from "./Links";
 import type { DayData, Hass, Overview, Trip, WheelzLiveData } from "./types";
-import { addDays, colorFor, fmtDateTime, fmtDur, fmtMiles, fmtTime, isoDate } from "./util";
+import { addDays, colorFor, fmtDateTime, fmtDur, fmtMiles, fmtTime, isoDate, positionAt } from "./util";
 
 const SPEEDS = [60, 300, 900, 1800]; // timeline seconds per real second
 
@@ -27,6 +27,7 @@ export default function App({ hass }: { hass: Hass }) {
   const [refreshing, setRefreshing] = useState(false);
   const [side, setSide] = useState(() => window.innerHeight > 720);
   const [focus, setFocus] = useState<{ lat: number; lon: number } | null>(null);
+  const [followId, setFollowId] = useState<string | null>(null);
   const dark = hass.themes?.darkMode ?? true;
 
   useEffect(() => {
@@ -76,6 +77,22 @@ export default function App({ hass }: { hass: Hass }) {
 
   const toggle = useCallback((id: string) => setHidden((h) => { const n = new Set(h); n.has(id) ? n.delete(id) : n.add(id); return n; }), []);
 
+  // Jump the map to someone's current location; if they're driving right now, keep
+  // smoothly tracking them (clicking again, or the same person's live marker, stops it).
+  const locate = useCallback((entityId: string) => {
+    setTab("map");
+    const live = wheelzLive[entityId];
+    if (live) {
+      setFocus({ lat: live.lat, lon: live.lon });
+      setFollowId((f) => (f === entityId ? null : entityId));
+      return;
+    }
+    setFollowId(null);
+    const d = day?.members[entityId];
+    const pos = d ? positionAt(d.fixes, t) : null;
+    if (pos) setFocus({ lat: pos.lat, lon: pos.lon });
+  }, [wheelzLive, day, t]);
+
   // Live Wheelz driving positions, polled while watching the map on today's date.
   useEffect(() => {
     if (!ov?.wheelz_available || tab !== "map" || date !== isoDate(new Date())) return;
@@ -86,6 +103,11 @@ export default function App({ hass }: { hass: Hass }) {
     const id = setInterval(poll, 4000); // matches the backend's watchLiveDrive cadence
     return () => { live = false; clearInterval(id); };
   }, [hass, ov, tab, date]);
+
+  // Stop tracking automatically once the person we're following isn't driving any more.
+  useEffect(() => {
+    if (followId && !wheelzLive[followId]) setFollowId(null);
+  }, [wheelzLive, followId]);
 
   if (error) return <div className="l3-root" style={{ padding: 24, color: "#f87171" }}>Could not load: {error}</div>;
   if (!ov) return <div className="l3-root l3-muted" style={{ padding: 24 }}>Loading…</div>;
@@ -100,7 +122,7 @@ export default function App({ hass }: { hass: Hass }) {
 
   return (
     <div className="l3-root">
-      {tab === "map" && <MapView day={day} members={members} visible={visible} t={t} focus={focus} dark={dark} wheelzLive={wheelzLive} />}
+      {tab === "map" && <MapView day={day} members={members} visible={visible} t={t} focus={focus} dark={dark} wheelzLive={wheelzLive} followId={followId} onLocate={locate} />}
 
       <div className="l3-glass" style={{ position: "absolute", top: 16, left: 16, right: 16, zIndex: 1000, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 16px", flexWrap: "wrap" }}>
         {tab === "map" && <button className="l3-btn l3-icon" data-active={side} onClick={() => setSide((v) => !v)} title="People and trips"><FontAwesomeIcon icon={faBars} /></button>}
@@ -118,6 +140,13 @@ export default function App({ hass }: { hass: Hass }) {
           <button className="l3-btn" data-active={tab === "places"} onClick={() => setTab("places")}><FontAwesomeIcon icon={faLocationDot} />Places</button>
           {ov.wheelz_available && <button className="l3-btn" data-active={tab === "links"} onClick={() => setTab("links")}><FontAwesomeIcon icon={faLink} />Wheelz</button>}
         </div>
+        {tab === "map" && followId && (
+          <button className="l3-btn" style={{ background: "color-mix(in srgb, var(--accent) 22%, transparent)" }} onClick={() => setFollowId(null)}>
+            <FontAwesomeIcon icon={faLocationCrosshairs} />
+            Tracking {members.find((m) => m.entity_id === followId)?.name.split(" ")[0] ?? "them"}
+            <FontAwesomeIcon icon={faXmark} style={{ marginLeft: 4 }} />
+          </button>
+        )}
         <button className="l3-btn" style={{ marginLeft: "auto" }} title="Ask Life360 for fresh locations (shown for about a minute)" disabled={refreshing}
           onClick={async () => { setRefreshing(true); try { await hass.callWS({ type: "life360_history/refresh", entity_ids: [...visible].slice(0, 25) }); } finally { setTimeout(() => setRefreshing(false), 15000); } }}>
           <FontAwesomeIcon icon={faArrowsRotate} spin={refreshing} />{refreshing ? "Asked" : "Refresh now"}</button>
@@ -151,14 +180,25 @@ export default function App({ hass }: { hass: Hass }) {
               const i = members.indexOf(m);
               const n = day?.members[m.entity_id]?.fixes.length ?? 0;
               const off = !visible.has(m.entity_id);
+              const driving = !!wheelzLive[m.entity_id];
               return (
-                <button key={m.entity_id} className="l3-row" onClick={() => toggle(m.entity_id)}>
-                  <span className="l3-avatar" data-off={off} style={{ ["--c" as string]: colorFor(i), backgroundColor: colorFor(i), backgroundImage: m.picture ? `url(${m.picture})` : undefined }}>{m.picture ? "" : initials(m.name)}</span>
-                  <span style={{ flex: 1, minWidth: 0, opacity: off ? 0.45 : 1 }}>
-                    <span style={{ display: "block", fontSize: 14, fontWeight: 550, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</span>
-                  </span>
+                <div key={m.entity_id} className="l3-row" style={{ paddingRight: 6 }}>
+                  <button style={{ all: "unset", display: "flex", alignItems: "center", gap: ".65rem", flex: 1, minWidth: 0, cursor: "pointer" }}
+                    onClick={() => toggle(m.entity_id)}>
+                    <span className="l3-avatar" data-off={off} style={{ ["--c" as string]: colorFor(i), backgroundColor: colorFor(i), backgroundImage: m.picture ? `url(${m.picture})` : undefined }}>{m.picture ? "" : initials(m.name)}</span>
+                    <span style={{ flex: 1, minWidth: 0, opacity: off ? 0.45 : 1 }}>
+                      <span style={{ display: "block", fontSize: 14, fontWeight: 550, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</span>
+                      {driving && <span style={{ fontSize: 11, color: "var(--accent)" }}><FontAwesomeIcon icon={faCar} style={{ marginRight: 3, fontSize: 9 }} />Driving now</span>}
+                    </span>
+                  </button>
                   <span className="l3-pill">{n ? `${n}` : "none"}</span>
-                </button>
+                  <button className="l3-btn l3-icon" title={driving ? "Jump to them and track live" : "Jump to their location"}
+                    data-active={followId === m.entity_id}
+                    style={{ width: 30, height: 30, marginLeft: 4 }}
+                    onClick={(e) => { e.stopPropagation(); locate(m.entity_id); }}>
+                    <FontAwesomeIcon icon={faLocationCrosshairs} />
+                  </button>
+                </div>
               );
             })}
 

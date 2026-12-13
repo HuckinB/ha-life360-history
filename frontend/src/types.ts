@@ -26,7 +26,12 @@ export interface Trip {
 }
 export interface WheelzFriend { username: string; display_name: string; is_driving: boolean }
 export interface WheelzFriendsData { available: boolean; friends: WheelzFriend[] }
-export interface WheelzLiveData { live: Record<string, { lat: number; lon: number; username: string }> }
+export interface WheelzLivePoint {
+  lat: number; lon: number; username: string;
+  speed_mph: number | null; heading: number | null;
+  route: [number, number][];
+}
+export interface WheelzLiveData { live: Record<string, WheelzLivePoint> }
 export type Segment = Stay | Trip;
 export interface Meetup { members: string[]; start: number; end: number; lat: number; lon: number; label: string }
 export interface FreqPlace { lat: number; lon: number; visits: number; total_s: number; members: string[]; label: string; named: boolean }
