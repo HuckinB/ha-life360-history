@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBackwardStep, faChevronLeft, faChevronRight, faCar, faMapLocationDot, faChartColumn, faPause, faPlay, faPersonWalking, faUsers, faBars, faTimeline, faLocationDot, faLocationCrosshairs, faArrowsRotate, faLink, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faBackwardStep, faChevronLeft, faChevronRight, faCar, faMapLocationDot, faChartColumn, faPause, faPlay, faPersonWalking, faUsers, faBars, faTimeline, faLocationDot, faLocationCrosshairs, faArrowsRotate, faLink, faXmark, faThumbtack } from "@fortawesome/free-solid-svg-icons";
 import MapView from "./MapView";
 import Stats from "./Stats";
 import Day from "./Day";
@@ -34,9 +34,15 @@ export default function App({ hass }: { hass: Hass }) {
     hass.callWS<Overview>({ type: "life360_history/overview" }).then((o) => {
       setOv(o);
       setWheelzLinks(o.wheelz_links);
+      const preferred = o.preferred_group && o.groups.some((g) => g.id === o.preferred_group) ? o.preferred_group : null;
       const fam = o.groups.find((g) => g.name.toLowerCase() === "family");
-      setGroupId(fam?.id ?? o.default_group);
+      setGroupId(preferred ?? fam?.id ?? o.default_group);
     }).catch((e) => setError(e?.message ?? String(e)));
+  }, [hass]);
+
+  const setDefaultGroup = useCallback((id: string) => {
+    hass.callWS({ type: "life360_history/set_default_group", group_id: id }).catch(() => {});
+    setOv((o) => o && { ...o, preferred_group: id });
   }, [hass]);
 
   const group = ov?.groups.find((g) => g.id === groupId) ?? null;
@@ -114,7 +120,7 @@ export default function App({ hass }: { hass: Hass }) {
   const tz = ov.time_zone;
   const trips = groupMembers.flatMap((m) =>
     (day?.members[m.entity_id]?.segments ?? []).filter((s): s is Trip => s.type === "trip" && visible.has(m.entity_id)).map((s) => ({ m, s })),
-  ).sort((a, b) => a.s.start - b.s.start);
+  ).sort((a, b) => b.s.start - a.s.start); // newest first
   const today = isoDate(new Date());
   const span = day ? day.end - day.start : 1;
   const dayLabel = new Date(date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
@@ -125,7 +131,7 @@ export default function App({ hass }: { hass: Hass }) {
       {tab === "map" && <MapView day={day} members={members} visible={visible} t={t} focus={focus} dark={dark} wheelzLive={wheelzLive} followId={followId} onLocate={locate} />}
 
       <div className="l3-glass" style={{ position: "absolute", top: 16, left: 16, right: 16, zIndex: 1000, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 16px", flexWrap: "wrap" }}>
-        {tab === "map" && <button className="l3-btn l3-icon" data-active={side} onClick={() => setSide((v) => !v)} title="People and trips"><FontAwesomeIcon icon={faBars} /></button>}
+        {tab === "map" && <button className="l3-btn l3-icon" data-active={side} onClick={() => setSide((v) => !v)} title="People and trips panels"><FontAwesomeIcon icon={faBars} /></button>}
         <div style={{ fontWeight: 700, letterSpacing: "-.01em" }}>Life360 History</div>
         <label style={{ position: "relative", display: "inline-flex", alignItems: "center", marginLeft: 8 }}>
           <FontAwesomeIcon icon={faUsers} className="l3-muted" style={{ position: "absolute", left: 12, pointerEvents: "none", fontSize: 12 }} />
@@ -133,6 +139,11 @@ export default function App({ hass }: { hass: Hass }) {
             {ov.groups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.entity_ids.length}</option>)}
           </select>
         </label>
+        <button className="l3-btn l3-icon" data-active={ov.preferred_group === groupId}
+          title={ov.preferred_group === groupId ? "Default group - shown whenever you open this" : "Make this the default group shown on open"}
+          onClick={() => setDefaultGroup(groupId)}>
+          <FontAwesomeIcon icon={faThumbtack} />
+        </button>
         <div style={{ display: "flex", gap: 6, marginLeft: 4 }}>
           <button className="l3-btn" data-active={tab === "map"} onClick={() => setTab("map")}><FontAwesomeIcon icon={faMapLocationDot} />Map</button>
           <button className="l3-btn" data-active={tab === "day"} onClick={() => setTab("day")}><FontAwesomeIcon icon={faTimeline} />Day</button>
@@ -201,8 +212,10 @@ export default function App({ hass }: { hass: Hass }) {
                 </div>
               );
             })}
+          </div>}
 
-            <div className="l3-section">Trips</div>
+          {side && <div className="l3-glass l3-scroll" style={{ position: "absolute", top: 78, right: 16, bottom: 112, width: 316, zIndex: 900, display: "flex", flexDirection: "column", overflow: "auto", padding: 10 }}>
+            <div className="l3-section">Trips · newest first</div>
             {trips.length === 0 && <div className="l3-muted" style={{ padding: "4px 12px 12px", fontSize: 13 }}>Nothing on the move this day.</div>}
             {trips.map(({ m, s }) => (
               <button key={m.entity_id + s.start} className="l3-row" style={{ alignItems: "flex-start" }}

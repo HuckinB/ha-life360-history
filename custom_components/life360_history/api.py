@@ -23,6 +23,7 @@ from .wheelz_link import dump_links, load_links, match_drive
 MANUAL_KEY = "manual_groups"
 PLACES_KEY = "place_names"
 WHEELZ_LINKS_KEY = "wheelz_links"
+DEFAULT_GROUP_KEY = "default_group_id"
 MAX_RANGE_DAYS = 400
 LIFE360_DOMAIN = "life360"
 WHEELZ_DOMAIN = "wheelz_history"
@@ -113,7 +114,7 @@ def async_register(hass: HomeAssistant) -> None:
     for cmd in (
         ws_overview, ws_day, ws_stats, ws_save_group, ws_delete_group, ws_places,
         ws_save_place, ws_delete_place, ws_refresh, ws_wheelz_friends, ws_save_link,
-        ws_wheelz_live,
+        ws_wheelz_live, ws_set_default_group,
     ):
         websocket_api.async_register_command(hass, cmd)
 
@@ -130,6 +131,7 @@ async def ws_overview(hass: HomeAssistant, connection, msg) -> None:
     bounds = await hass.async_add_executor_job(store.bounds)
     count = await hass.async_add_executor_job(store.count)
     links = load_links(await hass.async_add_executor_job(store.get_meta, WHEELZ_LINKS_KEY))
+    preferred_group = await hass.async_add_executor_job(store.get_meta, DEFAULT_GROUP_KEY)
     connection.send_result(msg["id"], {
         "members": members,
         "groups": await _groups(hass, store, members),
@@ -138,9 +140,26 @@ async def ws_overview(hass: HomeAssistant, connection, msg) -> None:
         "time_zone": str(dt_util.get_default_time_zone()),
         "now": time.time(),
         "default_group": ALL_GROUP_ID,
+        "preferred_group": preferred_group,
         "wheelz_available": _wheelz_entry(hass) is not None,
         "wheelz_links": links,
     })
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/set_default_group",
+    vol.Required("group_id"): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_default_group(hass: HomeAssistant, connection, msg) -> None:
+    """Remember which group should be selected whenever the panel is opened."""
+    store = _store(hass)
+    if store is None:
+        connection.send_error(msg["id"], "not_loaded", "Life360 History is not set up")
+        return
+    await hass.async_add_executor_job(store.set_meta, DEFAULT_GROUP_KEY, msg["group_id"])
+    connection.send_result(msg["id"], {"preferred_group": msg["group_id"]})
 
 
 @websocket_api.websocket_command({

@@ -6,7 +6,7 @@ export interface Member { entity_id: string; name: string; picture: string | nul
 export interface Group { id: string; name: string; source: "all" | "life360" | "custom"; entity_ids: string[] }
 export interface Overview {
   members: Member[]; groups: Group[]; bounds: [number, number] | null; fix_count: number;
-  time_zone: string; now: number; default_group: string;
+  time_zone: string; now: number; default_group: string; preferred_group: string | null;
   wheelz_available: boolean; wheelz_links: Record<string, string>;
 }
 /** [ts, lat, lon, speed km/h, accuracy m, battery %, driving 0|1, zone] */
