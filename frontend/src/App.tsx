@@ -83,7 +83,7 @@ export default function App({ hass }: { hass: Hass }) {
     const poll = () => hass.callWS<WheelzLiveData>({ type: "life360_history/wheelz_live" })
       .then((r) => live && setWheelzLive(r.live)).catch(() => {});
     poll();
-    const id = setInterval(poll, 15000);
+    const id = setInterval(poll, 4000); // matches the backend's watchLiveDrive cadence
     return () => { live = false; clearInterval(id); };
   }, [hass, ov, tab, date]);
 

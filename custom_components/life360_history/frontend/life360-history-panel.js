@@ -22044,7 +22044,7 @@ function Cb({ hass: u }) {
     const et = () => u.callWS({ type: "life360_history/wheelz_live" }).then((pt) => V && U(pt.live)).catch(() => {
     });
     et();
-    const nt = setInterval(et, 15e3);
+    const nt = setInterval(et, 4e3);
     return () => {
       V = !1, clearInterval(nt);
     };
