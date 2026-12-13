@@ -25,7 +25,8 @@ export default function App({ hass }: { hass: Hass }) {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(SPEEDS[1]);
   const [refreshing, setRefreshing] = useState(false);
-  const [side, setSide] = useState(() => window.innerHeight > 720);
+  const [peopleOpen, setPeopleOpen] = useState(() => window.innerHeight > 720);
+  const [tripsOpen, setTripsOpen] = useState(() => window.innerHeight > 720);
   const [focus, setFocus] = useState<{ lat: number; lon: number } | null>(null);
   const [followId, setFollowId] = useState<string | null>(null);
   const dark = hass.themes?.darkMode ?? true;
@@ -128,10 +129,12 @@ export default function App({ hass }: { hass: Hass }) {
 
   return (
     <div className="l3-root">
-      {tab === "map" && <MapView day={day} members={members} visible={visible} t={t} focus={focus} dark={dark} wheelzLive={wheelzLive} followId={followId} onLocate={locate} />}
+      {tab === "map" && <MapView day={day} members={members} visible={visible} t={t} now={ov.now} focus={focus} dark={dark} wheelzLive={wheelzLive} followId={followId} onLocate={locate} />}
 
       <div className="l3-glass" style={{ position: "absolute", top: 16, left: 16, right: 16, zIndex: 1000, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 16px", flexWrap: "wrap" }}>
-        {tab === "map" && <button className="l3-btn l3-icon" data-active={side} onClick={() => setSide((v) => !v)} title="People and trips panels"><FontAwesomeIcon icon={faBars} /></button>}
+        {tab === "map" && <button className="l3-btn l3-icon" data-active={peopleOpen || tripsOpen}
+          onClick={() => { const next = !(peopleOpen || tripsOpen); setPeopleOpen(next); setTripsOpen(next); }}
+          title="Show/hide the people and trips panels"><FontAwesomeIcon icon={faBars} /></button>}
         <div style={{ fontWeight: 700, letterSpacing: "-.01em" }}>Life360 History</div>
         <label style={{ position: "relative", display: "inline-flex", alignItems: "center", marginLeft: 8 }}>
           <FontAwesomeIcon icon={faUsers} className="l3-muted" style={{ position: "absolute", left: 12, pointerEvents: "none", fontSize: 12 }} />
@@ -174,7 +177,7 @@ export default function App({ hass }: { hass: Hass }) {
         <div className="l3-page l3-scroll"><Links hass={hass} members={members} links={wheelzLinks} onLinksChanged={setWheelzLinks} /></div>
       ) : (
         <>
-          {side && <div className="l3-glass l3-scroll" style={{ position: "absolute", top: 78, left: 16, bottom: 112, width: 316, zIndex: 900, display: "flex", flexDirection: "column", overflow: "auto", padding: 10 }}>
+          {peopleOpen ? <div className="l3-glass l3-scroll" style={{ position: "absolute", top: 78, left: 16, bottom: 112, width: 316, zIndex: 900, display: "flex", flexDirection: "column", overflow: "auto", padding: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, padding: 2 }}>
               <button className="l3-btn l3-icon" onClick={() => setDate(addDays(date, -1))}><FontAwesomeIcon icon={faChevronLeft} /></button>
               <label style={{ flex: 1, textAlign: "center", position: "relative", cursor: "pointer" }}>
@@ -186,7 +189,12 @@ export default function App({ hass }: { hass: Hass }) {
               <button className="l3-btn l3-icon" disabled={date >= today} onClick={() => setDate(addDays(date, 1))}><FontAwesomeIcon icon={faChevronRight} /></button>
             </div>
 
-            <div className="l3-section">People</div>
+            <div className="l3-section" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span>People</span>
+              <button className="l3-btn l3-icon" style={{ width: 24, height: 24 }} title="Minimise" onClick={() => setPeopleOpen(false)}>
+                <FontAwesomeIcon icon={faChevronLeft} style={{ fontSize: 10 }} />
+              </button>
+            </div>
             {groupMembers.map((m) => {
               const i = members.indexOf(m);
               const n = day?.members[m.entity_id]?.fixes.length ?? 0;
@@ -212,10 +220,19 @@ export default function App({ hass }: { hass: Hass }) {
                 </div>
               );
             })}
-          </div>}
+          </div> : (
+            <button className="l3-glass l3-btn" style={{ position: "absolute", top: 78, left: 16, zIndex: 900 }} onClick={() => setPeopleOpen(true)} title="Show people">
+              <FontAwesomeIcon icon={faChevronRight} /><FontAwesomeIcon icon={faUsers} />
+            </button>
+          )}
 
-          {side && <div className="l3-glass l3-scroll" style={{ position: "absolute", top: 78, right: 16, bottom: 112, width: 316, zIndex: 900, display: "flex", flexDirection: "column", overflow: "auto", padding: 10 }}>
-            <div className="l3-section">Trips · newest first</div>
+          {tripsOpen ? <div className="l3-glass l3-scroll" style={{ position: "absolute", top: 78, right: 16, bottom: 112, width: 316, zIndex: 900, display: "flex", flexDirection: "column", overflow: "auto", padding: 10 }}>
+            <div className="l3-section" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <span>Trips · newest first</span>
+              <button className="l3-btn l3-icon" style={{ width: 24, height: 24 }} title="Minimise" onClick={() => setTripsOpen(false)}>
+                <FontAwesomeIcon icon={faChevronRight} style={{ fontSize: 10 }} />
+              </button>
+            </div>
             {trips.length === 0 && <div className="l3-muted" style={{ padding: "4px 12px 12px", fontSize: 13 }}>Nothing on the move this day.</div>}
             {trips.map(({ m, s }) => (
               <button key={m.entity_id + s.start} className="l3-row" style={{ alignItems: "flex-start" }}
@@ -238,7 +255,11 @@ export default function App({ hass }: { hass: Hass }) {
                 </span>
               </button>
             ))}
-          </div>}
+          </div> : (
+            <button className="l3-glass l3-btn" style={{ position: "absolute", top: 78, right: 16, zIndex: 900 }} onClick={() => setTripsOpen(true)} title="Show trips">
+              <FontAwesomeIcon icon={faCar} /><FontAwesomeIcon icon={faChevronLeft} />
+            </button>
+          )}
 
           <div className="l3-glass" style={{ position: "absolute", left: 16, right: 16, bottom: 16, zIndex: 900, display: "flex", alignItems: "center", gap: 12, padding: "10px 16px 10px 12px" }}>
             <button className="l3-btn l3-play" onClick={() => setPlaying((p) => !p)}><FontAwesomeIcon icon={playing ? faPause : faPlay} /></button>

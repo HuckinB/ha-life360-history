@@ -8,6 +8,7 @@ interface Props {
   members: Member[];
   visible: Set<string>;
   t: number;
+  now: number;
   focus: { lat: number; lon: number } | null;
   dark: boolean;
   wheelzLive?: WheelzLiveData["live"];
@@ -15,7 +16,11 @@ interface Props {
   onLocate?: (entityId: string) => void;
 }
 
-export default function MapView({ day, members, visible, t, focus, dark, wheelzLive, followId, onLocate }: Props) {
+// How close the scrubber has to be to the actual current time before we treat someone
+// who's driving as "being viewed live" and hide their scrub trail/pin behind the live marker.
+const LIVE_SCRUB_WINDOW_S = 120;
+
+export default function MapView({ day, members, visible, t, now, focus, dark, wheelzLive, followId, onLocate }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const trails = useRef<L.LayerGroup | null>(null);
@@ -69,7 +74,9 @@ export default function MapView({ day, members, visible, t, focus, dark, wheelzL
     members.forEach((mem, i) => {
       const d = day?.members[mem.entity_id];
       if (!d || !visible.has(mem.entity_id)) return;
-      if (wheelzLive && wheelzLive[mem.entity_id]) return; // live Wheelz marker replaces trail + pin
+      // Only hide the scrub trail/pin while actually looking at "now" - scrub back
+      // in time and it reappears, even for someone currently driving.
+      if (wheelzLive && wheelzLive[mem.entity_id] && Math.abs(t - now) < LIVE_SCRUB_WINDOW_S) return;
       const colour = colorFor(i);
       const seen = d.fixes.filter((f) => f[0] <= t);
       if (seen.length > 1) {
@@ -88,7 +95,7 @@ export default function MapView({ day, members, visible, t, focus, dark, wheelzL
       m.fitBounds(L.latLngBounds(bounds).pad(0.15), { maxZoom: 15 });
       fitted.current = day;
     }
-  }, [day, members, visible, t, wheelzLive]);
+  }, [day, members, visible, t, now, wheelzLive]);
 
   // Moving pins.
   useEffect(() => {
@@ -96,7 +103,9 @@ export default function MapView({ day, members, visible, t, focus, dark, wheelzL
     if (!m) return;
     const live = new Set<string>();
     members.forEach((mem, i) => {
-      if (wheelzLive && wheelzLive[mem.entity_id]) return; // live Wheelz marker replaces trail + pin
+      // Only hide the scrub trail/pin while actually looking at "now" - scrub back
+      // in time and it reappears, even for someone currently driving.
+      if (wheelzLive && wheelzLive[mem.entity_id] && Math.abs(t - now) < LIVE_SCRUB_WINDOW_S) return;
       const d = day?.members[mem.entity_id];
       const pos = d && visible.has(mem.entity_id) ? positionAt(d.fixes, t) : null;
       if (!pos) return;
@@ -113,7 +122,7 @@ export default function MapView({ day, members, visible, t, focus, dark, wheelzL
       } else pin.setLatLng([pos.lat, pos.lon]);
     });
     for (const [id, pin] of pins.current) if (!live.has(id)) { pin.remove(); pins.current.delete(id); }
-  }, [day, members, visible, t, wheelzLive, onLocate]);
+  }, [day, members, visible, t, now, wheelzLive, onLocate]);
 
   // Live Wheelz driving positions - a distinct marker, more accurate in real time than the
   // Life360-derived pin above since Wheelz reports every few seconds while driving.
